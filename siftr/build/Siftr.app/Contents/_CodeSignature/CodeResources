@@ -3,9 +3,22 @@
 <plist version="1.0">
 <dict>
 	<key>files</key>
-	<dict/>
+	<dict>
+		<key>Resources/Siftr.icns</key>
+		<data>
+		uk2cCoz0+T2GOlV0W8q+fyZSq8k=
+		</data>
+	</dict>
 	<key>files2</key>
-	<dict/>
+	<dict>
+		<key>Resources/Siftr.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			nsxfW8FuuU1RFYT4kjjSUJoNHRJ9UfReLxvUVcE//Kg=
+			</data>
+		</dict>
+	</dict>
 	<key>rules</key>
 	<dict>
 		<key>^Resources/</key>

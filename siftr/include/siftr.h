@@ -10,12 +10,15 @@ typedef struct {
     char *name;
     uint64_t size;
     int is_directory;
+    char *content;          /* bounded UTF-8 text for content search */
+    size_t content_length;
 } SiftrFile;
 
 typedef struct {
     SiftrFile *files;
     size_t count;
     size_t capacity;
+    size_t content_bytes;
 } SiftrIndex;
 
 typedef struct {
@@ -28,6 +31,7 @@ typedef struct {
 typedef struct {
     size_t index;
     int score;
+    int content_score;
 } SiftrResult;
 
 void siftr_index_init(SiftrIndex *index);
@@ -41,6 +45,15 @@ int siftr_index_add(
 );
 
 void siftr_index_free(SiftrIndex *index);
+
+/* Attach bounded searchable text to an indexed file. Returns 0 on success,
+   including when the content is skipped because the index budget is full. */
+int siftr_index_set_content(
+    SiftrIndex *index,
+    size_t file_index,
+    const char *content,
+    size_t content_length
+);
 
 int siftr_crawl(
     SiftrIndex *index,

@@ -7,7 +7,7 @@
 //    System Settings → Keyboard → Keyboard Shortcuts → Spotlight.
 //  • Frosted-glass floating panel, spring-animated in/out, animated height,
 //    light-sweep border on appear, staggered result fade-in.
-//  • Live search on a background queue; indexing never blocks the UI.
+//  • Live name/path/content search on a background queue; indexing never blocks the UI.
 //
 //  Keys:  ↑/↓ (or ⌃N/⌃P) move · ↩ open · ⌘↩ reveal in Finder · ⌥↩ copy path
 //         ⌘1…⌘9 open that row · ⎋ close
@@ -83,6 +83,47 @@ static int SFAdjustedScore(const SiftrFile *f, int base, const char *home, size_
     int depth = 0;
     for (const char *p = f->path; *p; p++) if (*p == '/') depth++;
     return s - depth * 6;
+}
+
+
+/* Return a compact excerpt around the first query term. Content is only
+   indexed for ordinary text/source files, and this excerpt is shown inline
+   so a content result explains why it matched. */
+static NSString *SFContentSnippet(const char *content, size_t length, NSString *query) {
+    if (content == NULL || length == 0 || query.length == 0) return nil;
+
+    NSString *body = [[NSString alloc] initWithBytes:content
+                                             length:length
+                                           encoding:NSUTF8StringEncoding];
+    if (body == nil) return nil;
+
+    NSRange match = [body rangeOfString:query options:NSCaseInsensitiveSearch];
+    if (match.location == NSNotFound) {
+        NSCharacterSet *separators = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+        for (NSString *term in [query componentsSeparatedByCharactersInSet:separators]) {
+            if (term.length < 2) continue;
+            match = [body rangeOfString:term options:NSCaseInsensitiveSearch];
+            if (match.location != NSNotFound) break;
+        }
+    }
+    if (match.location == NSNotFound) return nil;
+
+    NSUInteger start = match.location > 42 ? match.location - 42 : 0;
+    NSUInteger end = MIN(body.length, NSMaxRange(match) + 72);
+    NSString *excerpt = [body substringWithRange:NSMakeRange(start, end - start)];
+
+    NSMutableString *clean = [excerpt mutableCopy];
+    NSCharacterSet *lineBreaks = [NSCharacterSet newlineCharacterSet];
+    for (NSUInteger i = 0; i < clean.length; i++) {
+        if ([lineBreaks characterIsMember:[clean characterAtIndex:i]] ||
+            [clean characterAtIndex:i] == '\t') {
+            [clean replaceCharactersInRange:NSMakeRange(i, 1) withString:@" "];
+        }
+    }
+
+    NSString *prefix = start > 0 ? @"…" : @"";
+    NSString *suffix = end < body.length ? @"…" : @"";
+    return [NSString stringWithFormat:@"%@%@%@", prefix, clean, suffix];
 }
 
 static NSString *SFKind(NSString *name, BOOL isDir, uint64_t size) {
@@ -602,7 +643,7 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
     _field.cell.usesSingleLineMode = YES;
     _field.cell.scrollable = YES;
     _field.placeholderAttributedString =
-        [[NSAttributedString alloc] initWithString:@"Search files, folders & apps"
+        [[NSAttributedString alloc] initWithString:@"Search files, contents & apps"
                                         attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:28 weight:NSFontWeightLight],
                                                       NSForegroundColorAttributeName: SFWhite(0.28) }];
     _field.delegate = self;
@@ -841,7 +882,7 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
     _query = @"";
     _items = @[];
     _noResults = NO;
-    _searchGen++;
+    __atomic_add_fetch(&_searchGen, 1, __ATOMIC_RELAXED);
     [_table reloadData];
     [self restoreAnchor];
 
@@ -896,7 +937,7 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
     if (!_visible) return;
     _visible = NO;
     NSUInteger token = ++_animToken;
-    _searchGen++;
+    __atomic_add_fetch(&_searchGen, 1, __ATOMIC_RELAXED);
 
     [self centerAnchor];
     CALayer *layer = _container.layer;
@@ -1002,7 +1043,7 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
 
 - (void)runSearch {
     NSString *q = [_query copy];
-    NSUInteger gen = ++_searchGen;
+    NSUInteger gen = __atomic_add_fetch(&_searchGen, 1, __ATOMIC_RELAXED);
 
     if (q.length == 0) {
         _noResults = NO;
@@ -1015,7 +1056,7 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
         if (gen != __atomic_load_n(&self->_searchGen, __ATOMIC_RELAXED)) return;   // already stale
         NSArray<SFItem *> *items = [self queryIndex:q];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (gen != self->_searchGen) return;
+            if (gen != __atomic_load_n(&self->_searchGen, __ATOMIC_RELAXED)) return;
             self->_noResults = (items.count == 0);
             [self presentItems:items];
         });
@@ -1053,6 +1094,12 @@ static OSStatus SFHotKeyHandler(EventHandlerCallRef next, EventRef event, void *
         it.isDirectory = f->is_directory != 0;
         it.score = SFAdjustedScore(f, res[i].score, home, homeLen);
         it.kind = SFKind(name, it.isDirectory, f->size);
+        if (res[i].content_score > 0 && f->content != NULL) {
+            NSString *snippet = SFContentSnippet(f->content, f->content_length, q);
+            if (snippet.length > 0) {
+                it.kind = [NSString stringWithFormat:@"Match · %@", snippet];
+            }
+        }
         [cands addObject:it];
     }
     free(res);

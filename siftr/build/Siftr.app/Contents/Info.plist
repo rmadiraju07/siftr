@@ -16,5 +16,6 @@
     <key>NSDesktopFolderUsageDescription</key>   <string>Siftr indexes your Desktop so you can search it.</string>
     <key>NSDocumentsFolderUsageDescription</key> <string>Siftr indexes your Documents so you can search them.</string>
     <key>NSDownloadsFolderUsageDescription</key> <string>Siftr indexes your Downloads so you can search them.</string>
+    <key>CFBundleIconFile</key>  <string>Siftr.icns</string>
 </dict>
 </plist>
